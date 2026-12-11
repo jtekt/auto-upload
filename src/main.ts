@@ -35,7 +35,7 @@ const createWindow = (show = true) => {
     height: 600,
     show,
     webPreferences: {
-      preload: path.join(__dirname, "preload.js"),
+      preload: path.join(__dirname, "preload.cjs"),
     },
   });
 
