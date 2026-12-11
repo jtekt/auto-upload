@@ -125,6 +125,9 @@ export const notifyUi = (payload: UploadFeedback) => {
 // Used to avoid uploading the same unchanged file again when it is not moved away after processing.
 const uploadedFiles = new Map<string, number>();
 
+// Files whose last upload attempt failed, so that they can be retried
+export const failedFiles = new Set<string>();
+
 export const handleFile = async (filePath: string) => {
   const {
     moveProcessed = false,
@@ -158,9 +161,11 @@ export const handleFile = async (filePath: string) => {
     if (moveProcessed) moveFile(filePath);
     else uploadedFiles.set(filePath, mtimeMs);
 
+    failedFiles.delete(filePath);
     uiFeedbackPayload.success = true;
   } catch (error) {
     console.error(error);
+    if (fs.existsSync(filePath)) failedFiles.add(filePath);
     uiFeedbackPayload.success = false;
   } finally {
     notifyUi(uiFeedbackPayload);
