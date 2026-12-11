@@ -12,11 +12,9 @@ if (started) {
 
 const { NODE_ENV } = process.env;
 
-export let mainWindow: BrowserWindow;
-
 const createWindow = () => {
   // Create the browser window.
-  mainWindow = new BrowserWindow({
+  const mainWindow = new BrowserWindow({
     width: 800,
     height: 600,
     webPreferences: {
@@ -35,24 +33,24 @@ const createWindow = () => {
 
   // Open the DevTools.
   if (NODE_ENV === "development") mainWindow.webContents.openDevTools();
-
-  // CUSTOM STUFF FROM HERE
-  // NOTE: those are defined in preload.ts
-  // Reacting to commands sent from the Vue.js UI
-  ipcMain.on("set-config", (_, data) => writeConfig(data));
-  ipcMain.on("get-config", () =>
-    mainWindow.webContents.send("config", loadConfig())
-  );
-
-  // TODO: to make it easier to understand, use a if statement on mode
-  initWatcher();
-  initCron();
 };
 
 // This method will be called when Electron has finished
 // initialization and is ready to create browser windows.
 // Some APIs can only be used after this event occurs.
-app.on("ready", createWindow);
+app.on("ready", () => {
+  // Registered once, not per window: on macOS windows can be closed and re-created
+  // NOTE: the renderer side of those is defined in preload.ts
+  ipcMain.on("set-config", (_, data) => writeConfig(data));
+  ipcMain.on("get-config", (event) =>
+    event.sender.send("config", loadConfig())
+  );
+
+  initWatcher();
+  initCron();
+
+  createWindow();
+});
 
 // Quit when all windows are closed, except on macOS. There, it's common
 // for applications and their menu bar to stay active until the user quits

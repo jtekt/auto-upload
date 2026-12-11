@@ -6,8 +6,8 @@ import { parse } from "csv-parse/sync";
 import postgres from "postgres";
 import { Client } from "minio";
 import { HttpSettings, PostgresSettings, S3Settings } from "./settings";
+import { BrowserWindow } from "electron";
 import { loadConfig } from "./configHandler";
-import { mainWindow } from "./main";
 import { processedDirName } from "./constants";
 
 export const parseCsv = (path: string) => {
@@ -60,8 +60,14 @@ export const s3Upload = async (
 };
 
 export const postJson = async (json: any[], config: HttpSettings) => {
-  const { url } = config;
-  return axios.post(url, json);
+  const { url, headers } = config;
+
+  const options: AxiosRequestConfig = {
+    headers: {},
+  };
+  for (const { key, value } of headers) options.headers[key] = value;
+
+  return axios.post(url, json, options);
 };
 
 export const moveFile = (originalFilePath: string) => {
@@ -95,8 +101,29 @@ export const importToPostgres = async (
     database,
     ssl,
   });
-  await sql`INSERT INTO ${sql(table)} ${sql(records)}`;
+  try {
+    await sql`INSERT INTO ${sql(table)} ${sql(records)}`;
+  } finally {
+    await sql.end();
+  }
 };
+
+type UploadFeedback = {
+  path: string;
+  time: Date;
+  success: boolean;
+};
+
+// The window can be closed while the app keeps running (macOS), so do not assume it exists
+export const notifyUi = (payload: UploadFeedback) => {
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send("post", payload);
+  }
+};
+
+// Files uploaded during this session, with their modification time when uploaded.
+// Used to avoid uploading the same unchanged file again when it is not moved away after processing.
+const uploadedFiles = new Map<string, number>();
 
 export const handleFile = async (filePath: string) => {
   const {
@@ -108,11 +135,15 @@ export const handleFile = async (filePath: string) => {
     s3,
   } = loadConfig();
 
-  const uiFeedbackPayload = {
+  const uiFeedbackPayload: UploadFeedback = {
     path: filePath,
     time: new Date(),
     success: false,
   };
+
+  const mtimeMs = fs.statSync(filePath, { throwIfNoEntry: false })?.mtimeMs;
+  if (!moveProcessed && mtimeMs !== undefined && uploadedFiles.get(filePath) === mtimeMs)
+    return;
 
   try {
     if (parser) {
@@ -125,12 +156,13 @@ export const handleFile = async (filePath: string) => {
     }
 
     if (moveProcessed) moveFile(filePath);
+    else uploadedFiles.set(filePath, mtimeMs);
 
     uiFeedbackPayload.success = true;
   } catch (error) {
     console.error(error);
     uiFeedbackPayload.success = false;
   } finally {
-    mainWindow.webContents.send("post", uiFeedbackPayload);
+    notifyUi(uiFeedbackPayload);
   }
 };

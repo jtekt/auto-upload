@@ -1,9 +1,14 @@
 import { loadConfig } from "./configHandler";
 import cron from "node-cron";
-import { handleFile } from "./utils";
+import { handleFile, notifyUi } from "./utils";
 import fs from "fs";
 import path from "path";
 import { processedDirName } from "./constants";
+
+// Files modified more recently than this are assumed to still be being written
+const MIN_FILE_AGE_MS = 2000;
+
+let running = false;
 
 async function stopAllJobs() {
   const tasks = cron.getTasks();
@@ -37,9 +42,22 @@ export async function initCron() {
   if (mode !== "cron") return;
 
   const handler = async () => {
-    const filePaths = getAllFiles(dirPath, []);
-    for (const file of filePaths) {
-      await handleFile(file);
+    // Skip this run if the previous one is still uploading, otherwise files get uploaded twice
+    if (running) return;
+    running = true;
+    try {
+      const now = Date.now();
+      const filePaths = getAllFiles(dirPath, []).filter(
+        (filePath) => now - fs.statSync(filePath).mtimeMs >= MIN_FILE_AGE_MS
+      );
+      for (const file of filePaths) {
+        await handleFile(file);
+      }
+    } catch (error) {
+      console.error(error);
+      notifyUi({ path: dirPath, time: new Date(), success: false });
+    } finally {
+      running = false;
     }
   };
 
