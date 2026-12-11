@@ -1,6 +1,6 @@
 import { loadConfig } from "./configHandler";
 import cron from "node-cron";
-import { handleFile, notifyUi } from "./utils";
+import { errorMessage, handleFile, notifyUi } from "./utils";
 import fs from "fs";
 import path from "path";
 import { processedDirName } from "./constants";
@@ -55,7 +55,12 @@ export async function initCron() {
       }
     } catch (error) {
       console.error(error);
-      notifyUi({ path: dirPath, time: new Date(), success: false });
+      notifyUi({
+        path: dirPath,
+        time: new Date(),
+        success: false,
+        error: errorMessage(error),
+      });
     } finally {
       running = false;
     }

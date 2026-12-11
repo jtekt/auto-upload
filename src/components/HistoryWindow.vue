@@ -33,6 +33,7 @@ const headers = ref([
   { title: "Path", value: "path" },
   // { title: "URL", value: "url" },
   { title: "Success", value: "success" },
+  { title: "Error", value: "error" },
 ])
 
 const uploads = ref<any[]>([])

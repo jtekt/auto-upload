@@ -112,7 +112,11 @@ type UploadFeedback = {
   path: string;
   time: Date;
   success: boolean;
+  error?: string;
 };
+
+export const errorMessage = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 // The window can be closed while the app keeps running (macOS), so do not assume it exists
 export const notifyUi = (payload: UploadFeedback) => {
@@ -167,6 +171,7 @@ export const handleFile = async (filePath: string) => {
     console.error(error);
     if (fs.existsSync(filePath)) failedFiles.add(filePath);
     uiFeedbackPayload.success = false;
+    uiFeedbackPayload.error = errorMessage(error);
   } finally {
     notifyUi(uiFeedbackPayload);
   }

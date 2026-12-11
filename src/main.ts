@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain } from "electron";
+import { app, BrowserWindow, ipcMain, Menu, nativeImage, Tray } from "electron";
 import path from "path";
 import { initWatcher } from "./fileWatcher";
 import { loadConfig, writeConfig } from "./configHandler";
@@ -10,13 +10,30 @@ if (started) {
   app.quit();
 }
 
+// Only one instance may run, otherwise every file would be uploaded once per instance
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
 const { NODE_ENV } = process.env;
 
-const createWindow = () => {
+// Passed when the app is started at login, so that it starts in the tray
+const HIDDEN_ARG = "--hidden";
+
+// 32x32 upload arrow
+const TRAY_ICON =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAA8klEQVR42tWXwQ3DIAxFM0HuHYsRWKILZAVWYBfOXeOvEKmlknOpCMHmoxJL/5Io+o9gbLMsd4rH8+WyQlbKQtYugjz7vnNs0zVrE5N3oyDfrL3mXmlcAvFW89Bh/KugNY9E80ORvvIjaH9C9lxlboDwtWyHxVwJgeLpkGNjNldCbCUA9JorIFCqcBRzBYRrznxrNJ8IqeNU8waIdLn/rLjMA+loQ8wrEHsVYGAdKALgDwBoSsKBAMncekkAQVWIBgA4dSkmAsDcjEgAW1c77hROh9WzgYRcAb16JCMCBNNQSgKI9xnLp7iYTHE1m+JyOjo+rDD0kna+WooAAAAASUVORK5CYII=";
+
+let mainWindow: BrowserWindow | null = null;
+let tray: Tray | null = null;
+let isQuitting = false;
+
+const createWindow = (show = true) => {
   // Create the browser window.
-  const mainWindow = new BrowserWindow({
+  mainWindow = new BrowserWindow({
     width: 800,
     height: 600,
+    show,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
     },
@@ -33,6 +50,64 @@ const createWindow = () => {
 
   // Open the DevTools.
   if (NODE_ENV === "development") mainWindow.webContents.openDevTools();
+
+  // Closing the window keeps the app running in the tray so that uploads continue
+  mainWindow.on("close", (event) => {
+    if (isQuitting) return;
+    event.preventDefault();
+    mainWindow?.hide();
+  });
+  mainWindow.on("closed", () => (mainWindow = null));
+};
+
+const showWindow = () => {
+  if (!mainWindow) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+};
+
+// With Squirrel (Windows), the executable lives in a versioned folder that is replaced on update,
+// so start the app through Squirrel's Update.exe which always launches the current version
+const loginItemSettings = () => {
+  if (process.platform !== "win32") return { args: [HIDDEN_ARG] };
+  return {
+    path: path.resolve(path.dirname(process.execPath), "..", "Update.exe"),
+    args: [
+      "--processStart",
+      `"${path.basename(process.execPath)}"`,
+      "--process-start-args",
+      `"${HIDDEN_ARG}"`,
+    ],
+  };
+};
+
+const createTray = () => {
+  let icon = nativeImage.createFromDataURL(TRAY_ICON);
+  if (process.platform === "darwin") icon = icon.resize({ width: 16, height: 16 });
+
+  tray = new Tray(icon);
+  tray.setToolTip("Auto-upload");
+
+  const menuItems: Electron.MenuItemConstructorOptions[] = [
+    { label: "Open Auto-upload", click: showWindow },
+  ];
+
+  // Not supported by Electron on Linux
+  if (process.platform !== "linux") {
+    menuItems.push({
+      label: "Start at login",
+      type: "checkbox",
+      checked: app.getLoginItemSettings(loginItemSettings()).openAtLogin,
+      click: (item) =>
+        app.setLoginItemSettings({ ...loginItemSettings(), openAtLogin: item.checked }),
+    });
+  }
+
+  menuItems.push({ type: "separator" }, { label: "Quit", click: () => app.quit() });
+
+  tray.setContextMenu(Menu.buildFromTemplate(menuItems));
+  tray.on("click", showWindow);
 };
 
 // This method will be called when Electron has finished
@@ -49,25 +124,19 @@ app.on("ready", () => {
   initWatcher();
   initCron();
 
-  createWindow();
+  createTray();
+  createWindow(!process.argv.includes(HIDDEN_ARG));
 });
 
-// Quit when all windows are closed, except on macOS. There, it's common
-// for applications and their menu bar to stay active until the user quits
-// explicitly with Cmd + Q.
+// Starting the app again brings up the window of the instance already running
+app.on("second-instance", showWindow);
+
+app.on("before-quit", () => (isQuitting = true));
+
+// The app keeps running in the tray when its window is closed, so it only quits from the tray menu
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") {
-    app.quit();
-  }
+  // Intentionally empty: the default behaviour would quit the app
 });
 
-app.on("activate", () => {
-  // On OS X it's common to re-create a window in the app when the
-  // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  }
-});
-
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.
+// macOS: clicking the dock icon brings the window back
+app.on("activate", showWindow);
