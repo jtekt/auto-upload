@@ -9,6 +9,8 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
+      // fsevents is a macOS-only native optional dependency of chokidar; it cannot be bundled
+      external: ["fsevents"],
       output: {
         externalLiveBindings: false,
       },
