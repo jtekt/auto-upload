@@ -1,7 +1,7 @@
 {
   "name": "auto-upload",
   "productName": "auto-upload",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Auto-upload is an Electron application automatically uploads the content of a folder to a given target",
   "main": ".vite/build/main.js",
   "scripts": {
